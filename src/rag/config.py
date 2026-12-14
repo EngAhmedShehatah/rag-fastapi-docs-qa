@@ -1,0 +1,55 @@
+"""All pipeline settings in one place.
+
+Every stage reads its settings from here, so an experiment (for example a
+different chunk size or k) is a one-line change. Secrets and per-machine
+overrides come from a `.env` file in the project root (see `.env.example`).
+"""
+
+import os
+from pathlib import Path
+
+from dotenv import load_dotenv
+
+# Project root: src/rag/config.py -> parents[2] is the repo folder.
+# This works because the project is installed in editable mode (pip install -e .).
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+# Read .env (if present) into environment variables. A missing .env is fine.
+load_dotenv(PROJECT_ROOT / ".env")
+
+# --- Data -------------------------------------------------------------------
+# Where scripts/download_data.py puts the FastAPI Markdown docs (gitignored).
+DATA_DIR = PROJECT_ROOT / "data" / "raw"
+
+# --- Vector store (stage 4) -------------------------------------------------
+# Where Chroma saves the index on disk (gitignored).
+CHROMA_DIR = PROJECT_ROOT / "chroma_db"
+# Name of the collection inside Chroma that holds the doc chunks.
+COLLECTION_NAME = "fastapi_docs"
+
+# --- Embeddings (stage 3) ---------------------------------------------------
+# Small, free model that runs on a laptop CPU. Questions and chunks must be
+# embedded with the same model so they live in the same vector space.
+EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+
+# --- Chunking (stage 2) -----------------------------------------------------
+# Target chunk length in characters, and how many characters neighbouring
+# chunks share so a sentence cut at a boundary is not lost.
+CHUNK_SIZE = 800
+CHUNK_OVERLAP = 100
+
+# --- Retrieval (stage 5) ----------------------------------------------------
+# How many of the most similar chunks are handed to the LLM per question.
+TOP_K = 4
+
+# --- Generation (stage 6) ---------------------------------------------------
+# Claude model that writes the answer. Override with LLM_MODEL in .env.
+# Note: do not add temperature/top_p/top_k settings; this model rejects
+# non-default sampling values.
+LLM_MODEL = os.getenv("LLM_MODEL") or "claude-sonnet-5-5"  # blank in .env -> default
+# Upper limit on response length, in tokens. The model "thinks" before it
+# answers and thinking counts toward this limit, so keep it generous.
+LLM_MAX_TOKENS = 16000
+# Read from .env. None until you add it (a blank value also counts as None);
+# generate.py (M3) will check it.
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY") or None
