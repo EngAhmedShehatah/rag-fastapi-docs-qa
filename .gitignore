@@ -221,3 +221,7 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data (created locally, never committed)
+data/raw/
+chroma_db/
