@@ -20,6 +20,32 @@ load_dotenv(PROJECT_ROOT / ".env")
 # --- Data -------------------------------------------------------------------
 # Where scripts/download_data.py puts the FastAPI Markdown docs (gitignored).
 DATA_DIR = PROJECT_ROOT / "data" / "raw"
+# Which FastAPI release to take the docs from. Pinned so every run (and every
+# reader of this repo) indexes exactly the same text.
+FASTAPI_DOCS_VERSION = "0.168.0"
+# The download keeps the repo's own layout under DATA_DIR, so the English
+# Markdown pages end up here, and the code examples in DATA_DIR / "docs_src".
+DOCS_DIR = DATA_DIR / "docs" / "en" / "docs"
+# Public site the pages are served from; used to build citation links.
+DOCS_BASE_URL = "https://fastapi.tiangolo.com/"
+# Pages (paths relative to DOCS_DIR) left out of the index. A path ending in
+# "/" skips a whole folder. They are left out because they would crowd out or
+# dilute real answers:
+EXCLUDED_DOCS = {
+    "reference/",  # auto-generated API stubs ("::: fastapi.FastAPI"), almost no text
+    "release-notes.md",  # 748 KB changelog, half the corpus, rarely the answer
+    # Project and community pages, not about using FastAPI:
+    "_llm-test.md",
+    "agent-banner.md",
+    "translation-banner.md",
+    "management.md",
+    "fastapi-people.md",
+    "external-links.md",
+    "newsletter.md",
+    "translations.md",
+    "contributing.md",
+    "help-fastapi.md",
+}
 
 # --- Vector store (stage 4) -------------------------------------------------
 # Where Chroma saves the index on disk (gitignored).
@@ -31,6 +57,9 @@ COLLECTION_NAME = "fastapi_docs"
 # Small, free model that runs on a laptop CPU. Questions and chunks must be
 # embedded with the same model so they live in the same vector space.
 EMBEDDING_MODEL = "BAAI/bge-small-en-v1.5"
+# bge models were trained with this prefix on short search queries (not on the
+# passages being searched). The model card recommends adding it to questions.
+BGE_QUERY_INSTRUCTION = "Represent this sentence for searching relevant passages: "
 
 # --- Chunking (stage 2) -----------------------------------------------------
 # Target chunk length in characters, and how many characters neighbouring

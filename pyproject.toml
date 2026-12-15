@@ -7,7 +7,7 @@ name = "rag-fastapi-docs-qa"
 version = "0.1.0"
 description = "Ask questions about the FastAPI docs and get cited answers, built with LangChain."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.11.4"  # tarfile filter="data" (download_data.py)
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [

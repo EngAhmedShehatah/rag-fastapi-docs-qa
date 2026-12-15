@@ -5,7 +5,7 @@ Ask questions about the FastAPI docs and get cited answers, built with LangChain
 
 ## Setup
 
-Requires Python 3.11 or newer.
+Requires Python 3.11.4 or newer.
 
 ```bash
 python -m venv .venv
@@ -49,7 +49,45 @@ Coming in M5: the architecture diagram and one paragraph per phase.
 
 ## Usage
 
-Coming in M2 (`ingest.py`) and M3 (`ask.py`).
+### Build the index (M2)
+
+```bash
+python scripts/download_data.py    # FastAPI 0.168.0 docs into data/raw/ (once)
+python scripts/ingest.py           # load, chunk, embed, store into chroma_db/
+```
+
+`ingest.py` prints what each stage did. Expect roughly:
+
+```
+1. Load: reading Markdown pages
+   124 pages loaded (12 exclusion rules in config.py)
+2. Chunk: headings, then up to 800 chars, 100 overlap
+   2040 chunks, average 530 chars, longest 800, shortest 3
+3. Embed: loading BAAI/bge-small-en-v1.5 (downloads on first run)
+4. Store: embedding 2040 chunks into Chroma (the slow step)
+   2040 chunks saved in ...s
+```
+
+The first run downloads the embedding model, and embedding takes a few minutes on a laptop CPU. Running `ingest.py` again rebuilds the index from scratch.
+
+Asking questions comes in M3 (`ask.py`).
+
+### What the indexing stages do
+
+1. **Load** (`load.py`) reads each Markdown page into a LangChain `Document` with its path, title and URL. It skips pages that would crowd out real answers (the 748 KB release notes, auto-generated API stubs, community pages; see `EXCLUDED_DOCS` in `config.py`). It also pastes each code example into the page, because the docs keep their code in separate files.
+2. **Chunk** (`chunk.py`) splits each page by its `#`, `##` and `###` headings, then splits long sections into pieces of at most 800 characters. Every chunk keeps a link to its exact section, such as `https://fastapi.tiangolo.com/tutorial/cors/#origin`, for citations later.
+3. **Embed** (`embed.py`) sets up `bge-small`, a small model that runs on the CPU and turns text into 384 numbers, so that texts with similar meanings get similar vectors.
+4. **Store** (`store.py`) embeds every chunk and saves the vector, text and metadata in Chroma on disk, so this slow step runs once rather than for every question.
+
+### Chunking and the chunk-size trade-off
+
+- **Small chunks** match a question precisely, but they lose the surrounding context and can cut a code example in half.
+- **Large chunks** keep context, but they mix several topics into one vector. That blurs the match, and each chunk uses more of the LLM's context window.
+- **Overlap** (100 characters) repeats the end of each chunk at the start of the next, so a sentence cut at a boundary still appears whole in one of them.
+
+800 characters is a middle ground; M4 measures it against other sizes.
+
+The first split is by headings because each docs section is written to be about one topic. I wrote a small heading splitter rather than using LangChain's `MarkdownHeaderTextSplitter`, because that one strips the leading spaces from every line. Python examples lost their indentation, and the blank lines between paragraphs (which the second, size-based split relies on) disappeared.
 
 ## Evaluation
 
