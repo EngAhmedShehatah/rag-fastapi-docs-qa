@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "pipeline-ui",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["-u", "scripts/ui.py"],
+      "port": 8790
+    }
+  ]
+}
