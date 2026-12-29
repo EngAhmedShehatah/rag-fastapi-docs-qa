@@ -128,8 +128,8 @@ Some questions carry a label. "Likely to fail" means that the search misses the 
 
 Below the two answers, an OpenAI model judges Claude's answer. A model from another company is less likely to go easy on it. It gets the question, the chunks Claude was given and both answers, but not the label. It gives:
 
-- **Verdict**: pass, partial or fail, with the reason.
-- **Closeness**: how many points of the expected answer are covered.
+- **Closeness**: how many points of the expected answer are covered. A partly covered point counts as half.
+- **Verdict**: pass (all points covered), partial or fail (none covered), with the reason. An answer that covers everything but has a mistake is partial.
 - **Faithfulness** (RAGAS): how much of the answer the chunks support.
 - **Relevance** (RAGAS): how well the answer fits the question.
 

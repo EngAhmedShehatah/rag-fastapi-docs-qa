@@ -26,9 +26,9 @@ class FakeJudge(InstructorBaseRagasLLM):
         self.prompts.append(prompt)
         replies = {
             "Review": {
-                "points": [{"point": "a", "covered": True}, {"point": "b", "covered": False}],
+                "points": [{"point": "a", "covered": "yes"}, {"point": "b", "covered": "no"}],
+                "has_mistake": False,
                 "reason": "One is missing.",
-                "verdict": "partial",
             },
             "StatementGeneratorOutput": {"statements": ["one", "two"]},
             "NLIStatementOutput": {
@@ -66,6 +66,22 @@ def test_i_dont_know_gets_only_a_verdict():
     assert len(llm.prompts) == 1
     assert review.verdict == "partial"
     assert faithfulness is None and relevance is None
+
+
+@pytest.mark.parametrize(
+    ("covered", "has_mistake", "closeness", "verdict"),
+    [
+        (["yes", "yes"], False, 1, "pass"),
+        (["yes", "yes"], True, 1, "partial"),
+        (["yes", "partly"], False, 0.75, "partial"),
+        (["partly"], False, 0.5, "partial"),
+        (["no", "no"], False, 0, "fail"),
+    ],
+)
+def test_the_verdict_follows_from_the_points(covered, has_mistake, closeness, verdict):
+    points = [{"point": "x", "covered": c} for c in covered]
+    review = judge.Review(points=points, has_mistake=has_mistake, reason="")
+    assert (review.closeness, review.verdict) == (closeness, verdict)
 
 
 def test_a_missing_key_is_explained(monkeypatch):

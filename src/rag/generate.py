@@ -79,12 +79,12 @@ def build_messages(question: str, chunks: list[RetrievedChunk]) -> list[BaseMess
 
 
 def find_citations(text: str, source_count: int) -> list[int]:
-    """The source numbers cited in `text`, in order of first use.
+    """The source numbers cited in `text`, each once, from low to high.
 
     Ignores code blocks, and numbers that match no source.
     """
     numbers = [int(n) for n in CITATION_RE.findall(CODE_BLOCK_RE.sub("", text))]
-    return list(dict.fromkeys(n for n in numbers if 1 <= n <= source_count))
+    return sorted({n for n in numbers if 1 <= n <= source_count})
 
 
 def get_llm() -> BaseChatModel:

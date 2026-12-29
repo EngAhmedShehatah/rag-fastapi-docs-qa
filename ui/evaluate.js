@@ -76,6 +76,7 @@ function drawResult() {
 }
 
 const VERDICTS = { pass: "Pass", partial: "Partial", fail: "Fail" };
+const COVERED = { yes: "covered", partly: "partly covered", no: "missing" };
 
 // What the judge said about Claude's answer.
 function drawJudged(item, { judged, output }) {
@@ -91,13 +92,15 @@ function drawJudged(item, { judged, output }) {
     return;
   }
   const { verdict, reason, points, closeness, faithfulness, relevance, usage } = judged.judgement;
-  const covered = points.filter((point) => point.covered).length;
-  const list = points.map((point) =>
-    el("li", { className: point.covered ? "ok" : "bad" }, ...inline(point.point, []), el("small", {}, point.covered ? "covered" : "missing")));
+  const list = points.map(({ point, covered }) =>
+    el("li", { className: covered }, ...inline(point, []), el("small", {}, COVERED[covered])));
+  const counts = Object.entries(COVERED)
+    .map(([key, name]) => [points.filter(({ covered }) => covered === key).length, name])
+    .filter(([count]) => count).map(([count, name]) => `${count} ${name}`);
   $("judgement").replaceChildren(
     el("p", { className: "verdict" }, el("b", { className: verdict }, VERDICTS[verdict]), el("span", {}, ...inline(reason, []))),
     el("div", { className: "meters" },
-      meter("Closeness", closeness, `Covers ${covered} of ${points.length} expected point${points.length > 1 ? "s" : ""}`, el("ul", {}, ...list)),
+      meter("Closeness", closeness, `Expected points: ${counts.join(", ")}`, el("ul", {}, ...list)),
       meter("Faithfulness", faithfulness, "How much of the answer the chunks support"),
       meter("Relevance", relevance, "How well the answer fits the question")),
     ...(faithfulness === null && relevance === null

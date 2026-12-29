@@ -104,7 +104,7 @@ const draw = {
         const [caption = ""] = (i && piece.match(/^\s*(?:\[\d+\]\s*)+(?=\n|$)/)) || [];
         const rest = piece.slice(caption.length).trim();
         if (caption) box.append(el("p", { className: "caption" }, "Code from ", ...inline(caption.trim(), sources)));
-        if (rest) box.append(el("p", {}, ...inline(rest, sources)));
+        box.append(...paragraphs(rest, sources));
       }
     });
     if (!sources.length) return [box, usageLine(usage)];
@@ -124,11 +124,38 @@ function usageLine({ input_tokens, output_tokens, cost_usd }) {
 
 const citation = ({ number, url }) => Object.assign(link(url, String(number)), { className: "cite", title: url });
 
-// `code`, **bold** and [1] citations inside a paragraph of the answer.
+// Paragraphs, "- " bullets and "1. " numbered lists in the answer.
+function paragraphs(text, sources) {
+  const blocks = []; // {tag: "p" | "ul" | "ol", items: [{text, value?}]}
+  let open = false; // can the next line of plain text join the last block?
+  for (const line of text.split("\n")) {
+    const [, number, item] = line.match(/^\s*(?:[-*]|(\d+)\.)\s+(.*)$/) || [];
+    const last = blocks.at(-1);
+    if (item !== undefined) {
+      const tag = number ? "ol" : "ul";
+      const entry = { text: item, value: Number(number) };
+      if (last?.tag === tag) last.items.push(entry);
+      else blocks.push({ tag, items: [entry] });
+      open = true;
+    } else if (!line.trim()) open = false;
+    else if (open) last.items.at(-1).text += `\n${line.trim()}`;
+    else {
+      blocks.push({ tag: "p", items: [{ text: line.trim() }] });
+      open = true;
+    }
+  }
+  return blocks.map(({ tag, items }) => tag === "p"
+    ? el("p", {}, ...inline(items[0].text, sources))
+    // Numbers are kept, because a code block can split a list in two.
+    : el(tag, {}, ...items.map(({ text, value }) => el("li", tag === "ol" ? { value } : {}, ...inline(text, sources)))));
+}
+
+// `code`, **bold**, *italics* and [1] citations inside a paragraph.
 function inline(text, sources) {
-  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<!\w)\[\d+\])/).map((part) => {
+  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<![\w*])\*(?=[\w`])[^*\n]+(?<=[\w`.)])\*(?![\w*])|(?<!\w)\[\d+\])/).map((part) => {
     if (/^`.+`$/.test(part)) return el("code", {}, part.slice(1, -1));
     if (/^\*\*.+\*\*$/.test(part)) return el("strong", {}, ...inline(part.slice(2, -2), sources));
+    if (/^\*[\w`].*\*$/.test(part)) return el("em", {}, ...inline(part.slice(1, -1), sources));
     const source = sources.find(({ number }) => part === `[${number}]`);
     return source ? citation(source) : part;
   });

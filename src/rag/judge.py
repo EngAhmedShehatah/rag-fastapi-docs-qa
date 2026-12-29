@@ -3,8 +3,11 @@
 The judge gets the question, the chunks Claude was given, Claude's answer and
 the answer we expect. It gives:
 
-  * Verdict: pass, partial or fail, with the reason.
   * Closeness: how many points of the expected answer Claude's answer covers.
+    A point that is partly covered counts as half.
+  * Verdict: pass, partial or fail, with the reason. It follows from the points,
+    so it can't disagree with the closeness: all covered is a pass, none is a
+    fail, anything between is partial. A mistake turns a pass into a partial.
   * Faithfulness (RAGAS): how many of the answer's claims the chunks support.
     A low score means that Claude added things from memory.
   * Relevance (RAGAS): does the answer address the question? RAGAS has the
@@ -54,20 +57,22 @@ You check an answer written by a question-answering system about the FastAPI \
 docs. The system only saw the sources below. Compare its answer with the \
 expected answer, which is correct.
 
-1. List the points the expected answer makes: only what it says, usually 1 to 3 \
-points. Mark each one as covered if the system's answer says the same, in any \
-words or in code.
-2. Give the reason for your verdict in one or two short, plain sentences. If \
-the answer isn't a pass, say whether the sources contained what was missing.
-3. Give the verdict:
-- pass: every point is covered and nothing in the answer contradicts the \
-expected answer. Extra correct details are fine.
-- partial: some points are covered, or all of them but with a mistake.
-- fail: no point is covered, or the main point is wrong.
+1. List the points the expected answer makes, usually 1 to 3. Use only what it \
+says, and add nothing from the question or the sources. For each point, say \
+whether the system's answer covers it:
+- yes: it says the same, in any words or in code, or gives another way that \
+does the same job.
+- partly: it says some of it, or says it but isn't sure of it.
+- no: it doesn't say it, or says the opposite.
+2. Say whether the answer has a mistake: something that contradicts the \
+expected answer or the sources. Extra correct details aren't mistakes.
+3. Explain your marks in one or two short, plain sentences. If a point isn't \
+fully covered, say whether the sources contained what was missing. If there is \
+a mistake, name it.
 
 If the expected answer says that "I don't know" is right, its only point is \
 that the system says it doesn't know, and an answer that claims to solve the \
-question fails. In every other case "I don't know" covers nothing and fails.
+question doesn't cover it. In every other case "I don't know" covers nothing.
 
 <question>
 {question}
@@ -88,15 +93,28 @@ question fails. In every other case "I don't know" covers nothing and fails.
 
 class Point(BaseModel):
     point: str = Field(description="One point of the expected answer, in a few words")
-    covered: bool
+    covered: Literal["yes", "partly", "no"]
+
+
+COVERED = {"yes": 1.0, "partly": 0.5, "no": 0.0}
 
 
 class Review(BaseModel):
-    """The judge's reply. The verdict is last, so it follows from the rest."""
+    """The judge's reply. The reason is last, so it follows from the rest."""
 
     points: list[Point] = Field(min_length=1)
+    has_mistake: bool
     reason: str
-    verdict: Literal["pass", "partial", "fail"]
+
+    @property
+    def closeness(self) -> float:
+        return sum(COVERED[point.covered] for point in self.points) / len(self.points)
+
+    @property
+    def verdict(self) -> str:
+        if self.closeness == 0:
+            return "fail"
+        return "pass" if self.closeness == 1 and not self.has_mistake else "partial"
 
 
 class JudgeError(RuntimeError):
@@ -111,12 +129,11 @@ class Judgement:
     usage: dict  # input_tokens, output_tokens
 
     def as_dict(self) -> dict:
-        points = [point.model_dump() for point in self.review.points]
         return {
             "verdict": self.review.verdict,
             "reason": self.review.reason,
-            "points": points,
-            "closeness": sum(point["covered"] for point in points) / len(points),
+            "points": [point.model_dump() for point in self.review.points],
+            "closeness": self.review.closeness,
             "faithfulness": self.faithfulness,
             "relevance": self.relevance,
             "usage": {"model": config.JUDGE_MODEL, **self.usage, "cost_usd": cost_usd(self.usage, config.JUDGE_MODEL)},
