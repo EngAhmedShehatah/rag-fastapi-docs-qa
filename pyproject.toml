@@ -23,7 +23,7 @@ dependencies = [
 
 [project.optional-dependencies]
 # Evaluation (M4). Kept separate because ragas pulls in many extra packages.
-# ragas defaults to OpenAI as its judge; M4 must pass it Claude + bge-small instead.
+# The judge is an OpenAI model (OPENAI_API_KEY in .env); the embeddings stay bge-small.
 eval = ["ragas==0.4.4"]
 # Development tools.
 dev = ["pytest==9.2.0"]

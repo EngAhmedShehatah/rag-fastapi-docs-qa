@@ -22,10 +22,11 @@ from langchain_core.documents import Document
 
 from rag import config, pipeline
 from rag.chunk import chunk_documents, split_by_headings
-from rag.generate import NO_ANSWER, build_messages, generate
+from rag.generate import NO_ANSWER, build_messages, cost_usd, generate
 from rag.load import INCLUDE_RE, load_page, read_page
 from rag.retrieve import (
     RetrievedChunk,
+    complete,
     embed_question,
     load_question,
     merge,
@@ -53,7 +54,12 @@ def fields(**values) -> dict:
 def documents(docs: list[Document], labels: list[str], scores: list[float] | None = None) -> dict:
     """A list of sections or chunks, each with its text and link."""
     items = [
-        {"label": label, "url": doc.metadata["url"], "text": doc.page_content}
+        {
+            "label": label,
+            "url": doc.metadata["url"],
+            "source": doc.metadata["source"],
+            "text": doc.page_content,
+        }
         for doc, label in zip(docs, labels, strict=True)
     ]
     for item, score in zip(items, scores or []):
@@ -159,6 +165,7 @@ def trace_page(source: str) -> list[dict]:
     sections = split_by_headings(page)
     chunks = chunk_documents([page])
     ids = chunk_ids(chunks)
+    cut = [(i, c) for i, c in zip(ids, chunks) if "full_text" in c.metadata]
     chunk_list = documents(chunks, [f"{i} ({len(c.page_content)} characters)" for i, c in zip(ids, chunks)])
     chunk = stage(
         "chunk",
@@ -179,6 +186,16 @@ def trace_page(source: str) -> list[dict]:
                 f"Sections over {config.CHUNK_SIZE} characters are cut again. Pieces of one section "
                 f"can share up to {config.CHUNK_OVERLAP} characters, so less is lost at a cut.",
                 chunk_list,
+            ),
+            step(
+                "Remember the whole code examples",
+                "A chunk that cuts a code example is saved with a second text that has all of it. "
+                "Search uses the short text, and Claude gets the whole one.",
+                fields(chunks=len(chunks), chunks_that_cut_an_example=len(cut)),
+                documents(
+                    [Document(page_content=c.metadata["full_text"], metadata=c.metadata) for _, c in cut],
+                    [f"{i} ({len(c.metadata['full_text'])} characters)" for i, c in cut],
+                ),
             ),
         ],
     )
@@ -337,29 +354,33 @@ def trace_question(typed: str) -> tuple[list[dict], list[RetrievedChunk]]:
     started = time.perf_counter()
     index = pipeline.index()
     hits_per_piece = [search(vector, index) for vector in question_vectors]
-    chunks = merge(hits_per_piece)
+    hits = merge(hits_per_piece)
+    chunks = complete(hits)
     total = len(index.get(include=[])["ids"])
     found = sum(len(hits) for hits in hits_per_piece)
     if single:
-        kept = {hit.document.id for hit in chunks}
+        kept = {hit.document.id for hit in hits}
         wider = search(question_vectors[0], index, k=config.TOP_K + RUNNERS_UP)
-        ranking = chunks + [hit for hit in wider if hit.document.id not in kept]
-        comparisons = [scores("Question", ranking, kept=len(chunks))]
+        ranking = hits + [hit for hit in wider if hit.document.id not in kept]
+        comparisons = [scores("Question", ranking, kept=len(hits))]
     else:
         comparisons = [
-            scores(f"{name}: {piece[:70]}...", hits, kept=len(hits))
-            for name, piece, hits in zip(names, pieces, hits_per_piece)
+            scores(f"{name}: {piece[:70]}...", found, kept=len(found))
+            for name, piece, found in zip(names, pieces, hits_per_piece)
         ]
-    top_chunks = documents(
+    found_chunks = documents(
+        [hit.document for hit in hits], [hit.document.id for hit in hits], [hit.similarity for hit in hits]
+    )
+    sent_chunks = documents(
         [hit.document for hit in chunks],
         [f"[{n}] {hit.document.id}" for n, hit in enumerate(chunks, start=1)],
         [hit.similarity for hit in chunks],
     )
     retrieve = stage(
         "retrieve",
-        f"{len(chunks)} of {total:,} chunks, best similarity {chunks[0].similarity:.2f}",
+        f"{len(hits)} of {total:,} chunks, best similarity {hits[0].similarity:.2f}",
         started,
-        top_chunks,
+        sent_chunks,
         [
             step(
                 "Compare with every saved vector",
@@ -370,9 +391,21 @@ def trace_question(typed: str) -> tuple[list[dict], list[RetrievedChunk]]:
             ),
             step(
                 "Collect the chunks",
-                "This is all Claude will see of the docs. If the answer isn't in here, it can't be found.",
-                fields(chunks_found=found, found_more_than_once=found - len(chunks), sent_to_claude=len(chunks)),
-                top_chunks,
+                "The chunks found by all searches in one list, best first, each kept once.",
+                fields(chunks_found=found, found_more_than_once=found - len(hits), chunks_kept=len(hits)),
+                found_chunks,
+            ),
+            step(
+                "Complete the code examples",
+                "A chunk that cuts a code example gets the whole example, and chunks that then overlap "
+                "are joined. This is all Claude will see of the docs. If the answer isn't in here, "
+                "it can't be found.",
+                fields(
+                    code_examples_completed=sum("full_text" in hit.document.metadata for hit in hits),
+                    joined_with_another=len(hits) - len(chunks),
+                    sources_for_claude=len(chunks),
+                ),
+                sent_chunks,
             ),
         ],
     )
@@ -411,6 +444,25 @@ def trace_prompt(question: str, chunks: list[RetrievedChunk]) -> dict:
     return record
 
 
+def usage_fields(usage: dict) -> dict:
+    counts = {
+        "model": usage["model"],
+        "input_tokens": f"{usage['input_tokens']:,}",
+        "output_tokens": f"{usage['output_tokens']:,}",
+    }
+    if usage["cost_usd"] is None:
+        return counts | {"cost": "unknown, because config.LLM_PRICES doesn't list this model"}
+    price_in, price_out = config.LLM_PRICES[usage["model"]]
+    return {
+        "model": usage["model"],
+        "input": f"{usage['input_tokens']:,} tokens x ${price_in:.2f} per million "
+        f"= ${usage['input_tokens'] * price_in / 1e6:.5f}",
+        "output": f"{usage['output_tokens']:,} tokens x ${price_out:.2f} per million "
+        f"= ${usage['output_tokens'] * price_out / 1e6:.5f}",
+        "total_cost": f"${usage['cost_usd']:.5f}",
+    }
+
+
 def trace_generate(typed: str, chunks: list[RetrievedChunk]) -> dict:
     """The generate stage with the answer. Makes one billed call to Claude."""
     started = time.perf_counter()
@@ -420,6 +472,12 @@ def trace_generate(typed: str, chunks: list[RetrievedChunk]) -> dict:
         {"number": n, "url": chunks[n - 1].document.metadata["url"], "id": chunks[n - 1].document.id}
         for n in answer.cited
     ]
+    usage = {
+        "model": config.LLM_MODEL,
+        "input_tokens": answer.usage.get("input_tokens", 0),
+        "output_tokens": answer.usage.get("output_tokens", 0),
+        "cost_usd": cost_usd(answer.usage),
+    }
     if answer.text == NO_ANSWER:
         summary = "Not in the docs, so no answer"
     else:
@@ -428,18 +486,19 @@ def trace_generate(typed: str, chunks: list[RetrievedChunk]) -> dict:
         "generate",
         summary,
         started,
-        {"kind": "answer", "text": answer.text, "sources": sources},
+        {"kind": "answer", "text": answer.text, "sources": sources, "usage": usage},
         [
             *prompt_steps(question, chunks),
             step(
                 "Claude writes the answer",
-                "Output tokens include the model's own thinking, which isn't shown.",
+                "Claude reads the prompt and writes the answer.",
                 text("Reply, exactly as received", answer.text),
-                fields(
-                    model=config.LLM_MODEL,
-                    input_tokens=answer.usage.get("input_tokens", 0),
-                    output_tokens=answer.usage.get("output_tokens", 0),
-                ),
+            ),
+            step(
+                "Count the tokens and the cost",
+                "Claude's API reports the tokens but not the price, so the cost is worked out from the "
+                "prices in config.py. Output tokens include the model's own thinking, which isn't shown.",
+                fields(**usage_fields(usage)),
             ),
             step(
                 "Match citations to sources",

@@ -19,6 +19,10 @@ spec.loader.exec_module(ui)
 def call(monkeypatch):
     """Start the server on a free port. Returns call(method, path, ...) -> (status, body)."""
     monkeypatch.setattr(ui, "list_pages", lambda: ["tutorial/cors.md"])
+    monkeypatch.setattr(ui.pipeline, "index", lambda: None)
+    monkeypatch.setattr(ui.pipeline, "embeddings", lambda: None)
+    monkeypatch.setattr(ui, "retrieve", lambda question, index, embeddings: [])
+    ui.evaluation_questions.cache_clear()
     monkeypatch.setattr(ui, "trace_page", lambda source: [{"stage": "load"}])
     monkeypatch.setattr(ui, "trace_question", lambda question: ([{"stage": "retrieve"}], ["chunk"]))
     monkeypatch.setattr(ui, "trace_generate", lambda question, chunks: {"stage": "generate"})
@@ -35,6 +39,7 @@ def call(monkeypatch):
     yield call
     server.shutdown()
     server.server_close()
+    ui.evaluation_questions.cache_clear()
 
 
 QUESTION = json.dumps({"question": "How do I add CORS?"})
@@ -42,10 +47,20 @@ QUESTION = json.dumps({"question": "How do I add CORS?"})
 
 def test_serves_the_page_and_the_stages(call):
     assert call("GET", "/")[0] == 200
-    assert call("GET", "/app.js")[0] == 200
+    for path in ("/app.js", "/shared.js", "/style.css", "/evaluate", "/evaluate.js"):
+        assert call("GET", path)[0] == 200
     assert "load" in call("GET", "/api/index?source=tutorial/cors.md")[1]
     assert "retrieve" in call("POST", "/api/question", QUESTION)[1]
     assert "generate" in call("POST", "/api/generate", QUESTION)[1]
+
+
+def test_serves_the_evaluation_questions_with_links(call):
+    status, body = call("GET", "/api/questions")
+    assert status == 200
+    first = json.loads(body)["questions"][0]
+    assert first["question"] and first["answer"]
+    assert first["sources"][0]["url"].startswith("https://fastapi.tiangolo.com/")
+    assert first["outlook"] == "likely_to_fail"  # the fake search finds nothing
 
 
 def test_reads_only_known_files(call):
@@ -61,6 +76,18 @@ def test_refuses_other_websites(call, header):
 @pytest.mark.parametrize("body", ["", "not json", "[]", '{"question": "  "}', '{"question": 5}', '{"question": "%s"}' % ("x" * 10_001)])
 def test_bad_questions_get_a_400(call, body):
     assert call("POST", "/api/generate", body)[0] == 400
+
+
+def test_judges_only_the_evaluation_questions(call, monkeypatch):
+    known = ui.load_questions()[0]["question"]
+    monkeypatch.setattr(ui, "judge_answer", lambda question, answer: {"verdict": answer})
+    body = json.dumps({"question": known, "answer": "pass"})
+    assert call("POST", "/api/judge", body) == (200, '{"judgement": {"verdict": "pass"}}')
+    assert call("POST", "/api/judge", json.dumps({"question": known}))[0] == 400
+    assert call("POST", "/api/judge", body, {"Origin": "https://evil.example"})[0] == 403
+    monkeypatch.undo()
+    with pytest.raises(ui.RequestError, match="expected answer"):
+        ui.judge_answer("Something else?", "An answer")
 
 
 def test_known_problems_are_shown_as_a_message(call, monkeypatch):

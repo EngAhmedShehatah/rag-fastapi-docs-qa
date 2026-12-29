@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG evaluation</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="evaluate">
+    <header>
+      <h1>RAG evaluation <small>FastAPI docs</small></h1>
+      <nav><a href="/">Pipeline</a> <a href="/evaluate" aria-current="page">Evaluation</a></nav>
+    </header>
+
+    <!-- 1. Only this at first, in the middle of the page. -->
+    <section id="pick">
+      <label for="page">Which docs page do you want to test?</label>
+      <select id="page"><option value="">Choose a page</option></select>
+      <p class="error" id="problem" hidden></p>
+    </section>
+
+    <!-- 2. The questions written for that page. -->
+    <form id="ask" hidden>
+      <fieldset>
+        <legend>Pick a question</legend>
+        <div id="questions"></div>
+      </fieldset>
+      <button class="primary">Ask Claude</button>
+      <p>The search still covers every docs page. Claude never sees the expected answer.
+        Asking costs about 2 cents: Claude answers, then an OpenAI model judges the answer.</p>
+    </form>
+
+    <!-- 3. After Ask: what we expect, next to what the pipeline answered. -->
+    <div id="result" hidden>
+      <section><h2>Expected</h2><div id="expected"></div></section>
+      <section aria-live="polite"><h2>Claude's answer</h2><div id="actual"></div></section>
+      <!-- 4. Then an OpenAI model compares the two. -->
+      <section id="evaluation" aria-live="polite" hidden><h2>Evaluation</h2><div id="judgement"></div></section>
+    </div>
+  </main>
+  <script src="/shared.js"></script>
+  <script src="/evaluate.js"></script>
+</body>
+</html>

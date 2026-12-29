@@ -79,12 +79,12 @@ def build_messages(question: str, chunks: list[RetrievedChunk]) -> list[BaseMess
 
 
 def find_citations(text: str, source_count: int) -> list[int]:
-    """The source numbers cited in `text`, in order of first use.
+    """The source numbers cited in `text`, each once, from low to high.
 
     Ignores code blocks, and numbers that match no source.
     """
     numbers = [int(n) for n in CITATION_RE.findall(CODE_BLOCK_RE.sub("", text))]
-    return list(dict.fromkeys(n for n in numbers if 1 <= n <= source_count))
+    return sorted({n for n in numbers if 1 <= n <= source_count})
 
 
 def get_llm() -> BaseChatModel:
@@ -96,6 +96,14 @@ def get_llm() -> BaseChatModel:
         max_tokens=config.LLM_MAX_TOKENS,
         api_key=config.ANTHROPIC_API_KEY,
     )
+
+
+def cost_usd(usage: dict, model: str = config.LLM_MODEL) -> float | None:
+    """What one call cost, or None if config.LLM_PRICES doesn't list the model."""
+    if model not in config.LLM_PRICES:
+        return None
+    price_in, price_out = config.LLM_PRICES[model]
+    return (usage.get("input_tokens", 0) * price_in + usage.get("output_tokens", 0) * price_out) / 1e6
 
 
 def generate(question: str, chunks: list[RetrievedChunk], llm: BaseChatModel) -> Answer:

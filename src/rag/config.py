@@ -82,9 +82,31 @@ TOP_K = 4
 # Note: do not add temperature/top_p/top_k settings; this model rejects
 # non-default sampling values.
 LLM_MODEL = os.getenv("LLM_MODEL") or "claude-sonnet-5-5"  # blank in .env -> default
+# US dollars per million tokens: (input, output). The API reports the tokens of
+# each call but not its price, so generate.py works the cost out from these.
+# Check them against https://claude.com/pricing and, for the judge below,
+# https://developers.openai.com/api/docs/pricing (last checked in December 2026).
+LLM_PRICES = {
+    "claude-sonnet-5-5": (2.00, 10.00),
+    "claude-sonnet-5-6": (2.00, 10.00),
+    "claude-opus-5-6": (4.00, 20.00),
+    "gpt-6.1-terra": (1.00, 5.00),
+}
 # Upper limit on response length, in tokens. The model "thinks" before it
 # answers and thinking counts toward this limit, so keep it generous.
 LLM_MAX_TOKENS = 16000
 # Read from .env. None until you add it (a blank value also counts as None);
 # generate.py checks it.
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY") or None
+
+# --- Evaluation (stage 7) ---------------------------------------------------
+QUESTIONS_FILE = PROJECT_ROOT / "eval" / "questions.jsonl"
+# The OpenAI model that judges Claude's answers. It comes from another company
+# on purpose: a model may go easy on answers written by itself or a sibling.
+# Keep the same judge while comparing results, because each judge is a little
+# more or less strict.
+JUDGE_MODEL = os.getenv("JUDGE_MODEL") or "gpt-6.1-terra"
+# How long the judge thinks, and its limit per call, thinking included.
+JUDGE_EFFORT = "low"
+JUDGE_MAX_TOKENS = 8000
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY") or None  # judge.py checks it

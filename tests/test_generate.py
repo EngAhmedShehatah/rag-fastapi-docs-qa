@@ -32,7 +32,7 @@ def test_prompt_has_rules_numbered_sources_and_question():
 
 
 def test_find_citations():
-    assert find_citations("Do this [2]. Then that [1][2].", 2) == [2, 1]
+    assert find_citations("Do this [2]. Then that [1][2].", 2) == [1, 2]
     assert find_citations("No such source [7], [0].", 2) == []
     assert find_citations("Use `items[1]` or:\n```python\nx = [1]\n```\n", 2) == []
 

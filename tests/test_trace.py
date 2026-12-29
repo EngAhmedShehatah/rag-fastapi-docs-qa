@@ -7,12 +7,13 @@ from langchain_core.embeddings import DeterministicFakeEmbedding
 from langchain_core.language_models.fake_chat_models import FakeMessagesListChatModel
 from langchain_core.messages import AIMessage
 
-from rag import pipeline, trace
+from rag import config, pipeline, trace
 from rag.chunk import chunk_documents
 from rag.load import load_page
 from rag.store import build_index
 
 SOURCE = "tutorial/cors.md"
+USAGE = {"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200}
 
 
 @pytest.fixture(autouse=True)
@@ -23,7 +24,7 @@ def tiny_pipeline(tmp_path, monkeypatch):
     embeddings = DeterministicFakeEmbedding(size=8)
     chunks = chunk_documents([load_page(SOURCE, docs_dir)])
     index = build_index(chunks, embeddings, persist_dir=tmp_path / "db", collection_name="test")
-    llm = FakeMessagesListChatModel(responses=[AIMessage("Add it [2].")])
+    llm = FakeMessagesListChatModel(responses=[AIMessage("Add it [2].", usage_metadata=USAGE)])
     monkeypatch.setattr(trace, "read_page", lambda source: (docs_dir / source).read_text())
     monkeypatch.setattr(trace, "load_page", lambda source: load_page(source, docs_dir))
     monkeypatch.setattr(pipeline, "embeddings", lambda: embeddings)
@@ -80,3 +81,21 @@ def test_trace_generate_links_the_answer_to_its_source():
     [source] = record["output"]["sources"]
     assert source["number"] == 2
     assert source["id"] == chunks[1].document.id
+
+
+def test_trace_generate_shows_tokens_and_cost(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PRICES", {config.LLM_MODEL: (2.0, 10.0)})
+    _, chunks = trace.trace_question("How do I add CORS?")
+    record = trace.trace_generate("How do I add CORS?", chunks)
+    usage = record["output"]["usage"]
+    assert (usage["input_tokens"], usage["output_tokens"]) == (1000, 200)
+    assert usage["cost_usd"] == pytest.approx(0.004)  # 0.002 in + 0.002 out
+    assert record["steps"][3]["outputs"][0]["fields"]["total cost"] == "$0.00400"
+
+
+def test_trace_generate_works_when_the_price_is_unknown(monkeypatch):
+    monkeypatch.setattr(config, "LLM_PRICES", {})
+    _, chunks = trace.trace_question("How do I add CORS?")
+    record = trace.trace_generate("How do I add CORS?", chunks)
+    assert record["output"]["usage"]["cost_usd"] is None
+    assert "unknown" in record["steps"][3]["outputs"][0]["fields"]["cost"]
