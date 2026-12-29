@@ -131,6 +131,10 @@ ul.sources .cite { margin-right: 8px; }
 #questions { display: grid; gap: 8px; }
 #questions label { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 #questions label:has(:checked) { border-color: var(--accent); }
+.outlook { display: block; margin-top: 6px; font-size: 13.5px; color: var(--ink3); }
+.outlook b { display: inline-block; margin-right: 4px; padding: 0 8px; border: 1px solid; border-radius: 6px; font-weight: 600; }
+.outlook.likely_to_fail b { color: var(--bad); }
+.outlook.should_not_know b { color: var(--indexing); }
 #questions input { accent-color: var(--accent); margin: 0; }
 #questions code, #expected code { font: 14px var(--mono); }
 .evaluate form > p { margin: 10px 0 0; font-size: 14px; color: var(--ink3); }

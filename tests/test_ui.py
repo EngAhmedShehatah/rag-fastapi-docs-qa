@@ -19,6 +19,10 @@ spec.loader.exec_module(ui)
 def call(monkeypatch):
     """Start the server on a free port. Returns call(method, path, ...) -> (status, body)."""
     monkeypatch.setattr(ui, "list_pages", lambda: ["tutorial/cors.md"])
+    monkeypatch.setattr(ui.pipeline, "index", lambda: None)
+    monkeypatch.setattr(ui.pipeline, "embeddings", lambda: None)
+    monkeypatch.setattr(ui, "retrieve", lambda question, index, embeddings: [])
+    ui.evaluation_questions.cache_clear()
     monkeypatch.setattr(ui, "trace_page", lambda source: [{"stage": "load"}])
     monkeypatch.setattr(ui, "trace_question", lambda question: ([{"stage": "retrieve"}], ["chunk"]))
     monkeypatch.setattr(ui, "trace_generate", lambda question, chunks: {"stage": "generate"})
@@ -35,6 +39,7 @@ def call(monkeypatch):
     yield call
     server.shutdown()
     server.server_close()
+    ui.evaluation_questions.cache_clear()
 
 
 QUESTION = json.dumps({"question": "How do I add CORS?"})
@@ -55,6 +60,7 @@ def test_serves_the_evaluation_questions_with_links(call):
     first = json.loads(body)["questions"][0]
     assert first["question"] and first["answer"]
     assert first["sources"][0]["url"].startswith("https://fastapi.tiangolo.com/")
+    assert first["outlook"] == "likely_to_fail"  # the fake search finds nothing
 
 
 def test_reads_only_known_files(call):

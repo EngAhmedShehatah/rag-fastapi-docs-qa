@@ -3,7 +3,13 @@
 
 const NOT_IN_DOCS = "not in the docs"; // the choice for questions without a page
 
-let questions = []; // {question, kind, sources: [{source, url}], answer}
+// Worked out by the server from a real search (see outlook() in evaluation.py).
+const OUTLOOKS = {
+  likely_to_fail: { tag: "Likely to fail", why: "Search misses the right page" },
+  should_not_know: { tag: "Should say \"I don't know\"", why: "The docs don't answer it" },
+};
+
+let questions = []; // {question, kind, sources: [{source, url}], answer, outlook}
 const results = new Map(); // question -> {state: "busy" | "failed" | "done", found?, output?, error?}
 let selected = null; // the picked question
 let asking = false;
@@ -18,7 +24,9 @@ function fillPages() {
   $("page").append(...names.map((name) => {
     const count = counts.get(name);
     const label = name === NOT_IN_DOCS ? "Questions the docs don't answer" : name;
-    return el("option", { value: name }, `${label} (${count} question${count > 1 ? "s" : ""})`);
+    const failing = questions.filter((item) => item.outlook === "likely_to_fail" && pagesOf(item).includes(name)).length;
+    const note = failing ? `, ${failing} likely to fail` : "";
+    return el("option", { value: name }, `${label} (${count} question${count > 1 ? "s" : ""}${note})`);
   }));
 }
 
@@ -29,7 +37,12 @@ function pickPage() {
   $("questions").replaceChildren(...matching.map((item, i) => {
     const radio = el("input", { type: "radio", name: "question", checked: i === 0 });
     radio.onchange = () => pickQuestion(item);
-    return el("label", {}, radio, el("span", {}, ...inline(item.question, [])));
+    const text = el("span", {}, ...inline(item.question, []));
+    if (item.outlook) {
+      const { tag, why } = OUTLOOKS[item.outlook];
+      text.append(el("span", { className: `outlook ${item.outlook}` }, el("b", {}, tag), ` ${why}`));
+    }
+    return el("label", {}, radio, text);
   }));
   pickQuestion(matching[0] || null);
 }

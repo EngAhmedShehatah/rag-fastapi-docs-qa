@@ -118,9 +118,15 @@ The first split is by headings because each docs section is written to be about 
 
 `eval/questions.jsonl` has 25 questions, each with the docs pages that answer it and a short expected answer. 12 use the docs' own words, 10 are worded the way somebody who hasn't read the docs would ask, and 3 are not answered by the docs, so the right answer is "I don't know".
 
-To compare answers by eye, run `python scripts/ui.py` and open http://127.0.0.1:8790/evaluate. Choose a docs page, pick one of its questions and click **Ask Claude** (one billed call). The expected answer and Claude's answer appear side by side, with a note on whether the search found the expected page.
+**Search.** `python scripts/evaluate.py` runs every question through the search and writes [eval/results.md](eval/results.md). It is free, because Claude isn't called. It reports two scores: hit rate (for how many questions is an expected page among the chunks found?) and MRR (how high up is it?). To see whether a change helps, run it before and after, and compare.
 
-Coming in M4: hit rate and RAGAS scores.
+With the current settings the expected page is found for 18 of 22 questions (82%): all 12 direct ones, but only 6 of the 10 reworded ones.
+
+**Answers.** To compare answers by eye, run `python scripts/ui.py` and open http://127.0.0.1:8790/evaluate. Choose a docs page, pick one of its questions and click **Ask Claude** (one billed call). The expected answer and Claude's answer appear side by side, with a note on whether the search found the expected page.
+
+Some questions carry a label. "Likely to fail" means that the search misses the right page, so expect "I don't know" or a partial answer. These failures are kept on purpose: a RAG pipeline is never right every time, and an evaluation has to prove that it notices. "Should say I don't know" marks questions the docs don't answer, where the same words are the correct answer. The labels come from running the real search, not from a list, so they change when the search does.
+
+Coming in M4: RAGAS scores for the answers.
 
 ## Experiments
 

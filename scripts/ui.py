@@ -22,15 +22,17 @@ import argparse
 import json
 import sys
 import threading
+from functools import lru_cache
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 import anthropic
 
 from rag import config, pipeline
-from rag.evaluation import load_questions
+from rag.evaluation import load_questions, outlook
 from rag.generate import GenerationError
 from rag.load import list_pages, page_url
+from rag.retrieve import retrieve
 from rag.trace import trace_generate, trace_page, trace_question
 
 UI_DIR = config.PROJECT_ROOT / "ui"
@@ -49,6 +51,24 @@ MAX_BODY = 100_000  # bytes
 # The browser can send requests at the same time. The embedding model and
 # Chroma take turns; the slow call to Claude happens outside this lock.
 local_work = threading.Lock()
+
+
+@lru_cache(maxsize=1)
+def evaluation_questions() -> list[dict]:
+    """The questions with links, and an outlook from really searching for each.
+
+    Free, and done once: restart the server after changing the index or the
+    questions.
+    """
+    index, embeddings = pipeline.index(), pipeline.embeddings()
+    return [
+        question
+        | {
+            "sources": [{"source": s, "url": page_url(s)} for s in question["sources"]],
+            "outlook": outlook(question, retrieve(question["question"], index, embeddings)),
+        }
+        for question in load_questions()
+    ]
 
 
 class RequestError(Exception):
@@ -70,10 +90,8 @@ class Handler(BaseHTTPRequestHandler):
         elif url.path == "/api/pages":
             self.send_json(200, {"pages": list_pages()})
         elif url.path == "/api/questions":
-            questions = load_questions()
-            for question in questions:
-                question["sources"] = [{"source": s, "url": page_url(s)} for s in question["sources"]]
-            self.send_json(200, {"questions": questions})
+            with local_work:
+                self.send_json(200, {"questions": evaluation_questions()})
         elif url.path == "/api/index":
             source = parse_qs(url.query).get("source", [""])[0]
             # Only known pages, so a path like ../../.env can't be read.
