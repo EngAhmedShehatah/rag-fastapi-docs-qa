@@ -95,22 +95,33 @@ def is_excluded(rel_path: str, excluded: set[str] = config.EXCLUDED_DOCS) -> boo
     )
 
 
-def load_documents(docs_dir: Path = config.DOCS_DIR) -> list[Document]:
-    """Read every non-excluded Markdown page under `docs_dir` into a Document."""
-    docs_root = docs_dir.parent  # docs/en/, which include paths are relative to
-    documents = []
-    for path in sorted(docs_dir.rglob("*.md")):  # sorted: same order every run
-        rel_path = path.relative_to(docs_dir).as_posix()
-        if is_excluded(rel_path):
-            continue
-        # utf-8 explicitly: the docs contain emoji, and Windows defaults to
-        # another encoding.
-        raw = path.read_text(encoding="utf-8")
-        text = inline_includes(raw, docs_root)
-        metadata = {
+def list_pages(docs_dir: Path = config.DOCS_DIR) -> list[str]:
+    """Relative paths of every non-excluded page, e.g. "tutorial/cors.md"."""
+    paths = (path.relative_to(docs_dir).as_posix() for path in docs_dir.rglob("*.md"))
+    return sorted(path for path in paths if not is_excluded(path))  # same order every run
+
+
+def read_page(rel_path: str, docs_dir: Path = config.DOCS_DIR) -> str:
+    """The page's Markdown, exactly as downloaded."""
+    # utf-8 explicitly: the docs contain emoji, and Windows defaults to
+    # another encoding.
+    return (docs_dir / rel_path).read_text(encoding="utf-8")
+
+
+def load_page(rel_path: str, docs_dir: Path = config.DOCS_DIR) -> Document:
+    """Read one page into a Document, with its code examples pasted in."""
+    raw = read_page(rel_path, docs_dir)
+    return Document(
+        # docs_dir.parent is docs/en/, which include paths are relative to.
+        page_content=inline_includes(raw, docs_dir.parent),
+        metadata={
             "source": rel_path,
             "title": page_title(raw, fallback=rel_path),
             "url": page_url(rel_path),
-        }
-        documents.append(Document(page_content=text, metadata=metadata))
-    return documents
+        },
+    )
+
+
+def load_documents(docs_dir: Path = config.DOCS_DIR) -> list[Document]:
+    """Read every non-excluded Markdown page under `docs_dir` into a Document."""
+    return [load_page(rel_path, docs_dir) for rel_path in list_pages(docs_dir)]

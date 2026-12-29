@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RAG pipeline</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main>
+    <h1>RAG pipeline <small>FastAPI docs</small></h1>
+
+    <!-- Two rows. app.js fills .cards with one card per step, and .detail with
+         the step that is open. -->
+    <details class="row" id="indexing" open>
+      <summary><h2>Indexing</h2> <span>A docs page, once</span> <span class="now"></span></summary>
+      <div class="controls">
+        <label>Page <select id="page"></select></label>
+      </div>
+      <div class="cards"></div>
+      <section class="detail"></section>
+    </details>
+
+    <details class="row" id="querying" open>
+      <summary><h2>Querying</h2> <span>Your question, every time</span> <span class="now"></span></summary>
+      <form class="controls" id="ask">
+        <textarea id="question" aria-label="Question" rows="1" maxlength="10000" required
+                  placeholder="Ask about FastAPI">How do I add CORS?</textarea>
+        <button class="primary">Ask Claude</button>
+        <p>Examples: <button type="button" id="short">short</button>
+          <button type="button" id="long">long</button></p>
+      </form>
+      <div class="cards"></div>
+      <section class="detail"></section>
+    </details>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

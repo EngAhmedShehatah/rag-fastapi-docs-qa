@@ -17,6 +17,11 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 # Read .env (if present) into environment variables. A missing .env is fine.
 load_dotenv(PROJECT_ROOT / ".env")
 
+
+class SetupError(RuntimeError):
+    """Something the user has to do first is missing (the index, the API key)."""
+
+
 # --- Data -------------------------------------------------------------------
 # Where scripts/download_data.py puts the FastAPI Markdown docs (gitignored).
 DATA_DIR = PROJECT_ROOT / "data" / "raw"
@@ -68,7 +73,8 @@ CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
 
 # --- Retrieval (stage 5) ----------------------------------------------------
-# How many of the most similar chunks are handed to the LLM per question.
+# How many of the most similar chunks are handed to the LLM. A question longer
+# than CHUNK_SIZE is split, and then this counts for each piece.
 TOP_K = 4
 
 # --- Generation (stage 6) ---------------------------------------------------
@@ -80,5 +86,5 @@ LLM_MODEL = os.getenv("LLM_MODEL") or "claude-sonnet-5-5"  # blank in .env -> de
 # answers and thinking counts toward this limit, so keep it generous.
 LLM_MAX_TOKENS = 16000
 # Read from .env. None until you add it (a blank value also counts as None);
-# generate.py (M3) will check it.
+# generate.py checks it.
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY") or None
