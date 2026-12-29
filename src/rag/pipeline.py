@@ -32,8 +32,11 @@ def index() -> Chroma:
     if not config.CHROMA_DIR.is_dir():
         raise config.SetupError(f"No index in {config.CHROMA_DIR}. {hint}")
     saved = open_index(embeddings())
-    if not saved.get(limit=1, include=[])["ids"]:
+    first = saved.get(limit=1, include=["metadatas"])["metadatas"]
+    if not first:
         raise config.SetupError(f"The index in {config.CHROMA_DIR} is empty. {hint}")
+    if "start" not in first[0]:
+        raise config.SetupError("The index is from an older version. Run: python scripts/ingest.py")
     return saved
 
 

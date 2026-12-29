@@ -1,10 +1,13 @@
-"""Open the pipeline in the browser and look inside every step.
+"""Open the pipeline in the browser: look inside every step, or evaluate it.
 
 Usage: python scripts/ui.py [--port 8790]
 
 Shows two rows of steps: indexing, for the docs page you pick, and querying,
 for the question you type. Every step shows what it really produced, and opens
 to show the same for its sub-steps.
+
+The second page, /evaluate, asks one of the questions in eval/questions.jsonl
+and shows Claude's answer next to the expected one.
 
 Needs the index (scripts/ingest.py). Only the Ask button calls Claude, which is
 billed. Everything else runs on this computer and is free.
@@ -25,15 +28,19 @@ from urllib.parse import parse_qs, urlsplit
 import anthropic
 
 from rag import config, pipeline
+from rag.evaluation import load_questions
 from rag.generate import GenerationError
-from rag.load import list_pages
+from rag.load import list_pages, page_url
 from rag.trace import trace_generate, trace_page, trace_question
 
 UI_DIR = config.PROJECT_ROOT / "ui"
 FILES = {
     "/": ("index.html", "text/html"),
     "/style.css": ("style.css", "text/css"),
+    "/shared.js": ("shared.js", "text/javascript"),
     "/app.js": ("app.js", "text/javascript"),
+    "/evaluate": ("evaluate.html", "text/html"),
+    "/evaluate.js": ("evaluate.js", "text/javascript"),
     "/long-question.txt": ("long-question.txt", "text/plain"),
 }
 MAX_QUESTION = 10_000  # characters
@@ -62,6 +69,11 @@ class Handler(BaseHTTPRequestHandler):
             self.send(200, (UI_DIR / name).read_bytes(), content_type)
         elif url.path == "/api/pages":
             self.send_json(200, {"pages": list_pages()})
+        elif url.path == "/api/questions":
+            questions = load_questions()
+            for question in questions:
+                question["sources"] = [{"source": s, "url": page_url(s)} for s in question["sources"]]
+            self.send_json(200, {"questions": questions})
         elif url.path == "/api/index":
             source = parse_qs(url.query).get("source", [""])[0]
             # Only known pages, so a path like ../../.env can't be read.

@@ -9,7 +9,8 @@ the store, which is searched instead of added to:
      so both are points in the same 384-dimensional space.
   4. Search the store: ask Chroma for the k chunk vectors closest to each
      piece's vector. The question itself is not saved.
-Then the chunks found for all pieces are put in one list, without duplicates.
+Then the chunks found for all pieces are put in one list, without duplicates,
+and a chunk that cuts a code example is replaced by its completed version.
 
 Why split a long question? bge-small reads at most 512 tokens (about 2,000
 characters of English) and silently ignores the rest. And one vector for a long
@@ -84,9 +85,38 @@ def merge(hits_per_piece: list[list[RetrievedChunk]]) -> list[RetrievedChunk]:
     return sorted(best.values(), key=lambda hit: hit.similarity, reverse=True)
 
 
+def complete(hits: list[RetrievedChunk]) -> list[RetrievedChunk]:
+    """The chunks as Claude gets them: code examples whole, and no text twice.
+
+    chunk.py saved the completed text of every chunk that cuts an example. Two
+    chunks of one section can then overlap, for example both halves of an
+    example. Those are joined, and keep the place and id of the better one.
+    """
+    results: list[tuple[int, str, RetrievedChunk]] = []  # (start in section, text, hit)
+    for hit in hits:
+        meta = hit.document.metadata
+        start = meta.get("full_start", meta["start"])
+        text = meta.get("full_text", hit.document.page_content)
+        place = None
+        for i, (other_start, other_text, other) in reversed(list(enumerate(results))):
+            same_section = all(meta[key] == other.document.metadata[key] for key in ("source", "section"))
+            if same_section and start <= other_start + len(other_text) and other_start <= start + len(text):
+                (first_start, first), (second_start, second) = sorted([(start, text), (other_start, other_text)])
+                start, text = first_start, first + second[first_start + len(first) - second_start :]
+                hit, place = other, i
+                del results[i]
+        results.insert(len(results) if place is None else place, (start, text, hit))
+    return [
+        RetrievedChunk(
+            Document(id=hit.document.id, page_content=text, metadata=hit.document.metadata), hit.similarity
+        )
+        for _, text, hit in results
+    ]
+
+
 def retrieve(
     question: str, index: Chroma, embeddings: Embeddings, k: int = config.TOP_K
 ) -> list[RetrievedChunk]:
-    """All steps: the k chunks most similar to each piece of the question."""
+    """All steps: the k chunks most similar to each piece, with whole code examples."""
     pieces = split_question(load_question(question))
-    return merge([search(embed_question(piece, embeddings), index, k) for piece in pieces])
+    return complete(merge([search(embed_question(piece, embeddings), index, k) for piece in pieces]))

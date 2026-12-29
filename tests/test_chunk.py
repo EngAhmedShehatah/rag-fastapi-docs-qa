@@ -84,3 +84,16 @@ def test_chunks_respect_size_and_overlap():
     for previous, current in zip(body, body[1:]):
         assert current.page_content.strip()[:20] in previous.page_content
     assert all(c.metadata["h1"] == "Long" for c in chunks)
+
+
+def test_a_chunk_that_cuts_a_code_example_remembers_all_of_it():
+    code = "```python\n" + "\n".join(f"line_{n} = {n}" for n in range(40)) + "\n```"
+    page = f"# Long\n\nBefore the example.\n\n{code}\n\nAfter the example. " + "More text. " * 30
+    chunks = chunk_documents([Document(page_content=page, metadata=META)], chunk_size=200, chunk_overlap=20)
+    section = split_by_headings(Document(page_content=page, metadata=META))[0].page_content
+
+    assert all(section[c.metadata["start"] :].startswith(c.page_content) for c in chunks)
+    in_code = [c for c in chunks if "line_" in c.page_content]
+    assert len(in_code) > 1  # the example was cut
+    assert all(code in c.metadata["full_text"] for c in in_code)
+    assert "full_text" not in chunks[-1].metadata  # only text, nothing to complete

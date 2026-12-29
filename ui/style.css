@@ -2,14 +2,19 @@
   color-scheme: dark;
   --bg: #121316; --panel: #191a1e; --card: #202226; --line: #33363c;
   --ink: #f0f1f4; --ink2: #b4b7bd; --ink3: #8b8f98;
-  --indexing: #5f9dfb; --querying: #eec25f; --bad: #ef6470;
+  --indexing: #5f9dfb; --querying: #eec25f; --bad: #ef6470; --good: #5cc98a;
   --negative: 95, 157, 251; --positive: 240, 146, 90; /* vector stripes */
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.5 system-ui, sans-serif; }
 main { max-width: 1500px; margin: 0 auto; padding: 20px 24px 60px; }
-h1 { font-size: 20px; margin: 0 0 16px; }
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; }
+nav a { color: var(--ink2); text-decoration: none; padding: 4px 2px; margin-left: 14px; }
+nav a:hover { color: var(--ink); }
+nav a[aria-current] { color: var(--ink); border-bottom: 2px solid var(--ink); }
+[hidden] { display: none !important; }
 h2, h3 { margin: 0; }
 small { color: var(--ink3); font-weight: 400; margin-left: 6px; }
 a { color: var(--indexing); overflow-wrap: anywhere; }
@@ -107,8 +112,43 @@ dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 ul.sources { list-style: none; margin: 0; padding: 0; font-size: 14px; }
 ul.sources li { padding: 2px 0; }
 ul.sources .cite { margin-right: 8px; }
+.usage { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 14px 0 0; font-size: 14px; color: var(--ink3); }
+.usage b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.output .usage { border-top: 1px solid var(--line); padding-top: 12px; }
+.card .usage { margin: auto 0 0; gap: 0 10px; font-size: 12px; }
+.card .usage b { font-size: inherit; }
+.card:has(.usage) .clip { -webkit-line-clamp: 3; }
+
+/* --- Evaluation page --- */
+.evaluate { --accent: var(--querying); min-height: 100vh; display: flex; flex-direction: column; }
+#pick { width: min(560px, 100%); margin: 16px auto 0; text-align: center; }
+#pick:has(+ [hidden]) { margin-block: auto; } /* alone in the middle until a page is chosen */
+#pick label { display: block; font-size: 20px; font-weight: 600; margin-bottom: 12px; }
+#pick select { width: 100%; padding: 10px 12px; }
+.evaluate form { width: min(760px, 100%); margin: 24px auto 0; text-align: center; }
+.evaluate fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; text-align: left; }
+.evaluate legend { padding: 0; margin-bottom: 8px; color: var(--ink2); }
+#questions { display: grid; gap: 8px; }
+#questions label { display: flex; gap: 10px; align-items: baseline; padding: 10px 14px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+#questions label:has(:checked) { border-color: var(--accent); }
+#questions input { accent-color: var(--accent); margin: 0; }
+#questions code, #expected code { font: 14px var(--mono); }
+.evaluate form > p { margin: 10px 0 0; font-size: 14px; color: var(--ink3); }
+.evaluate form .primary { padding: 8px 22px; }
+#result { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 28px; }
+#result > section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
+#result h2 { font-size: 18px; margin-bottom: 12px; }
+#result > :first-child h2 { color: var(--indexing); }
+#result > :last-child h2 { color: var(--accent); }
+#result h3 { font-size: 13.5px; font-weight: 500; color: var(--ink3); margin-top: 16px; }
+#expected ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }
+.check { margin: 14px 0 0; font-size: 14px; color: var(--ink2); }
+.check::before { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--good); content: ""; }
+.check.bad::before { background: var(--bad); }
+.busy { color: var(--ink2); }
 
 @media (max-width: 760px) {
+  #result { grid-template-columns: minmax(0, 1fr); }
   main { padding: 16px 12px 40px; }
   .cards { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .card { height: auto; }

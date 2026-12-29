@@ -42,10 +42,19 @@ QUESTION = json.dumps({"question": "How do I add CORS?"})
 
 def test_serves_the_page_and_the_stages(call):
     assert call("GET", "/")[0] == 200
-    assert call("GET", "/app.js")[0] == 200
+    for path in ("/app.js", "/shared.js", "/style.css", "/evaluate", "/evaluate.js"):
+        assert call("GET", path)[0] == 200
     assert "load" in call("GET", "/api/index?source=tutorial/cors.md")[1]
     assert "retrieve" in call("POST", "/api/question", QUESTION)[1]
     assert "generate" in call("POST", "/api/generate", QUESTION)[1]
+
+
+def test_serves_the_evaluation_questions_with_links(call):
+    status, body = call("GET", "/api/questions")
+    assert status == 200
+    first = json.loads(body)["questions"][0]
+    assert first["question"] and first["answer"]
+    assert first["sources"][0]["url"].startswith("https://fastapi.tiangolo.com/")
 
 
 def test_reads_only_known_files(call):

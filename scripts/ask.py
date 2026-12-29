@@ -12,7 +12,7 @@ import sys
 import anthropic
 
 from rag import config
-from rag.generate import GenerationError
+from rag.generate import GenerationError, cost_usd
 from rag.pipeline import ask
 
 
@@ -46,9 +46,11 @@ def main() -> None:
         for number in answer.cited:
             chunk = answer.chunks[number - 1]
             print(f"  [{number}] {chunk.document.metadata['url']}  (similarity {chunk.similarity:.2f})")
+    cost = cost_usd(answer.usage)
     print(
         f"\n{config.LLM_MODEL}: {answer.usage.get('input_tokens', 0)} tokens in, "
-        f"{answer.usage.get('output_tokens', 0)} tokens out"
+        f"{answer.usage.get('output_tokens', 0)} tokens out, "
+        + ("price unknown" if cost is None else f"${cost:.4f}")
     )
 
 

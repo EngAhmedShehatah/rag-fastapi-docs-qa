@@ -1,6 +1,5 @@
-// Draws the pipeline from the records that src/rag/trace.py produces.
-// The server sends data only; everything is added to the page as text (never
-// as HTML), so nothing in the docs or in an answer can run as code here.
+// The pipeline page: two rows of steps, drawn from the records that
+// src/rag/trace.py produces. shared.js has the parts used by both pages.
 
 // The two rows. Steps with the same number match: a question is loaded, chunked
 // and embedded like a page, and then searches the store that indexing filled.
@@ -22,111 +21,8 @@ const ROWS = {
 const FIRST_PAGE = "tutorial/cors.md";
 const SHORT_QUESTION = "How do I add CORS?";
 
-const $ = (id) => document.getElementById(id);
 const records = {}; // step id -> {state: "busy" | "failed" | "done", record?, error?}
 const open = {}; // row -> id of the open step, if any
-
-// Create an element: el("p", {className: "x"}, "text", childElement, ...)
-function el(tag, props = {}, ...children) {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-}
-
-function link(url, text = url) {
-  return el("a", { href: url, target: "_blank", rel: "noreferrer" }, text);
-}
-
-// A vector as a row of colored stripes, one per number.
-function stripes(values) {
-  const canvas = el("canvas", { width: values.length, height: 1 });
-  const pen = canvas.getContext("2d");
-  const css = getComputedStyle(document.documentElement);
-  const strongest = Math.max(...values.map(Math.abs)) || 1;
-  values.forEach((value, x) => {
-    const rgb = css.getPropertyValue(value < 0 ? "--negative" : "--positive");
-    pen.fillStyle = `rgba(${rgb}, ${Math.min(1, (Math.abs(value) / strongest) * 1.8)})`;
-    pen.fillRect(x, 0, 1, 1);
-  });
-  return canvas;
-}
-
-const firstNumbers = (values) => `${values.slice(0, 6).join(", ")}, ... (${values.length} numbers)`;
-
-// --- One function per output kind in trace.py -------------------------------
-
-const draw = {
-  text: ({ label, text }) => [el("h4", {}, label), el("pre", { tabIndex: 0 }, text)],
-
-  fields: ({ fields }) => {
-    const list = el("dl");
-    for (const [name, value] of Object.entries(fields)) {
-      const isUrl = String(value).startsWith("https://");
-      list.append(el("dt", {}, name), el("dd", {}, isUrl ? link(value) : String(value)));
-    }
-    return [list];
-  },
-
-  documents: ({ items }) =>
-    items.map(({ label, url, text, score }) =>
-      el("details", { className: "doc" },
-        el("summary", {}, score === undefined ? label : `${label}  similarity ${score}`),
-        el("pre", { tabIndex: 0 }, text),
-        ...(url ? [link(url)] : []))),
-
-  vectors: ({ items }) =>
-    items.map(({ label, values }) =>
-      el("div", { className: "vector" }, el("span", {}, label), stripes(values), el("code", {}, firstNumbers(values)))),
-
-  records: ({ items }) =>
-    items.map(({ label, values, text, metadata }) =>
-      el("details", { className: "doc" },
-        el("summary", {}, el("div", { className: "vector" }, el("span", {}, label), stripes(values))),
-        el("h4", {}, "Vector"), el("pre", { tabIndex: 0 }, firstNumbers(values)),
-        el("h4", {}, "Text"), el("pre", { tabIndex: 0 }, text),
-        el("h4", {}, "Metadata"), ...draw.fields({ fields: metadata }))),
-
-  scores: ({ label, items }) => {
-    const rows = items.map(({ label, url, score, kept }) => {
-      const bar = el("div");
-      bar.style.width = `${Math.max(0, score) * 100}%`;
-      return el("div", { className: kept ? "score" : "score out" }, link(url, label), el("div", {}, bar), score.toFixed(3));
-    });
-    const kept = items.filter((item) => item.kept).length;
-    if (kept < items.length) rows.splice(kept, 0, el("div", { className: "cut" }, "Not sent to Claude"));
-    return [el("h4", {}, label), ...rows];
-  },
-
-  answer: ({ text, sources }) => {
-    const box = el("div", { className: "answer" });
-    // Odd pieces are code blocks: "```python\n...\n```".
-    text.split("```").forEach((piece, i) => {
-      if (i % 2) box.append(el("pre", { tabIndex: 0 }, piece.replace(/^\w*\n/, "").trimEnd()));
-      else {
-        // Citations alone on the line after a code block belong to that code.
-        const [caption = ""] = (i && piece.match(/^\s*(?:\[\d+\]\s*)+(?=\n|$)/)) || [];
-        const rest = piece.slice(caption.length).trim();
-        if (caption) box.append(el("p", { className: "caption" }, "Code from ", ...inline(caption.trim(), sources)));
-        if (rest) box.append(el("p", {}, ...inline(rest, sources)));
-      }
-    });
-    if (!sources.length) return [box];
-    const list = sources.map((source) => el("li", {}, citation(source), link(source.url)));
-    return [box, el("h4", { className: "sources" }, "Sources"), el("ul", { className: "sources" }, ...list)];
-  },
-};
-
-const citation = ({ number, url }) => Object.assign(link(url, String(number)), { className: "cite", title: url });
-
-// `code`, **bold** and [1] citations inside a paragraph of the answer.
-function inline(text, sources) {
-  return text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*|(?<!\w)\[\d+\])/).map((part) => {
-    if (/^`.+`$/.test(part)) return el("code", {}, part.slice(1, -1));
-    if (/^\*\*.+\*\*$/.test(part)) return el("strong", {}, ...inline(part.slice(2, -2), sources));
-    const source = sources.find(({ number }) => part === `[${number}]`);
-    return source ? citation(source) : part;
-  });
-}
 
 // --- The same outputs, small enough for a card ------------------------------
 
@@ -158,6 +54,7 @@ function card(row, step, number) {
     el("b", {}, el("i", {}, String(number)), step.name),
     el("span", { className: "summary" }, writing ? "Claude is writing..." : error || record?.summary || "Working..."));
   if (record && !error) node.append(el("span", { className: "preview" }, ...preview(record.output)));
+  if (record?.output.usage && !error) node.append(usageLine(record.output.usage));
   if (record?.waiting) node.classList.add("waiting");
   node.dataset.step = step.id;
   node.setAttribute("aria-expanded", String(open[row] === step.id));
@@ -220,26 +117,18 @@ async function run(row, ids, url, options) {
   drawCards(row);
   let failure = null;
   try {
-    const response = await fetch(url, options);
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
+    const data = await api(url, options);
     if (request !== latest[row]) return false;
     for (const record of data.stages) records[record.stage] = { state: "done", record };
   } catch (error) {
     if (request !== latest[row]) return false;
-    failure = error instanceof TypeError ? "The server isn't answering. Is scripts/ui.py running?" : error.message;
+    failure = error.message;
     for (const id of ids) records[id] = { ...records[id], state: "failed", error: failure };
   }
   drawCards(row);
   drawDetail(row);
   return !failure;
 }
-
-const post = (question) => ({
-  method: "POST",
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ question }),
-});
 
 function followPage() {
   return run("indexing", ROWS.indexing.map(({ id }) => id), `/api/index?source=${encodeURIComponent($("page").value)}`);
@@ -294,7 +183,7 @@ $("page").onchange = followPage;
 
 for (const row in ROWS) show(row, null);
 followQuestion();
-fetch("/api/pages").then((response) => response.json()).then(({ pages }) => {
+api("/api/pages").then(({ pages }) => {
   $("page").append(...pages.map((page) => el("option", { value: page }, page)));
   $("page").value = pages.includes(FIRST_PAGE) ? FIRST_PAGE : pages[0];
   followPage();

@@ -4,6 +4,9 @@ Input:  page Documents from load.py.
 Output: chunk Documents. Each keeps the page's metadata (source, title, url)
         and adds the headings it sits under (h1, h2, h3). Its url points at
         the closest heading's anchor, e.g. ".../tutorial/cors/#origin".
+        "section" and "start" say where in the page the chunk was cut out.
+        A chunk that cuts a code example also gets "full_text": the same chunk
+        with the whole example, and "full_start", where that begins.
 
 Why chunk at all? Retrieval compares one vector per piece of text with the
 question's vector. A whole page squeezed into one vector says "this is roughly
@@ -23,6 +26,13 @@ Why not LangChain's MarkdownHeaderTextSplitter for step 1? It strips the
 leading spaces from every line, inside code blocks too, so Python examples lose
 their indentation, and it removes blank lines, which step 2 relies on. The
 heading splitter below is small and keeps the text as it was.
+
+Why keep "full_text" beside a cut code example? Half an example is little use to
+Claude: the imports are in one chunk and the call in the next. Making chunks
+bigger, so that every example fits, was tried first. It made search worse: the
+chunk with the CORS example dropped out of the top 4 for "How do I add CORS?",
+because one vector then stood for too much text. So search uses the small
+chunk, and retrieve.py hands Claude the completed one.
 
 The chunk-size trade-off (CHUNK_SIZE = 800 characters, CHUNK_OVERLAP = 100):
   * Small chunks match a question precisely, but they lose the surrounding
@@ -46,6 +56,8 @@ from rag import config
 # "#", "##" or "###", the title, and an optional anchor: "## Origin { #origin }".
 # Deeper headings (####) stay inside their parent section.
 HEADING_RE = re.compile(r"^(#{1,3}) (.+?)(?: \{ #([^}]+) \})?[ \t]*$")
+# A whole code example, from its opening ``` line to its closing one.
+CODE_RE = re.compile(r"^([ \t]*)(`{3,})[^\n]*\n.*?^\1\2`*[ \t]*$", re.DOTALL | re.MULTILINE)
 
 
 def split_by_headings(doc: Document) -> list[Document]:
@@ -94,6 +106,14 @@ def split_by_headings(doc: Document) -> list[Document]:
     return sections
 
 
+def with_whole_code(section: str, start: int, end: int) -> tuple[int, int]:
+    """Widen section[start:end] so that it doesn't cut a code example."""
+    for code in CODE_RE.finditer(section):
+        if code.start() < end and code.end() > start:  # they overlap
+            start, end = min(start, code.start()), max(end, code.end())
+    return start, end
+
+
 def chunk_documents(
     docs: list[Document],
     chunk_size: int = config.CHUNK_SIZE,
@@ -107,11 +127,24 @@ def chunk_documents(
         # which would remove the indentation of a chunk that starts inside a
         # code block. We turn that off and trim only blank lines below.
         strip_whitespace=False,
+        add_start_index=True,  # where each chunk starts in its section
     )
-    sections = [section for doc in docs for section in split_by_headings(doc)]
+    sections = [
+        (number, section) for doc in docs for number, section in enumerate(split_by_headings(doc))
+    ]
     chunks = []
-    for chunk in splitter.split_documents(sections):
-        chunk.page_content = chunk.page_content.strip("\n").rstrip()
-        if chunk.page_content.strip():  # drop chunks that were only whitespace
+    for number, section in sections:
+        for chunk in splitter.split_documents([section]):
+            cut = chunk.page_content
+            chunk.page_content = cut.strip("\n").rstrip()
+            if not chunk.page_content.strip():  # drop chunks that were only whitespace
+                continue
+            start = chunk.metadata.pop("start_index") + len(cut) - len(cut.lstrip("\n"))
+            end = start + len(chunk.page_content)
+            chunk.metadata |= {"section": number, "start": start}
+            full_start, full_end = with_whole_code(section.page_content, start, end)
+            if (full_start, full_end) != (start, end):
+                chunk.metadata["full_start"] = full_start
+                chunk.metadata["full_text"] = section.page_content[full_start:full_end]
             chunks.append(chunk)
     return chunks

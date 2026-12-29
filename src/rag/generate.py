@@ -98,6 +98,14 @@ def get_llm() -> BaseChatModel:
     )
 
 
+def cost_usd(usage: dict, model: str = config.LLM_MODEL) -> float | None:
+    """What one call cost, or None if config.LLM_PRICES doesn't list the model."""
+    if model not in config.LLM_PRICES:
+        return None
+    price_in, price_out = config.LLM_PRICES[model]
+    return (usage.get("input_tokens", 0) * price_in + usage.get("output_tokens", 0) * price_out) / 1e6
+
+
 def generate(question: str, chunks: list[RetrievedChunk], llm: BaseChatModel) -> Answer:
     """Ask Claude to answer `question` from `chunks`. This is the billed step."""
     reply = llm.invoke(build_messages(question, chunks))
