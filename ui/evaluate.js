@@ -1,5 +1,6 @@
 // The evaluation page: pick a docs page, pick one of the questions written for
 // it (eval/questions.jsonl), and compare Claude's answer with the expected one.
+// An OpenAI model then judges the answer (src/rag/judge.py).
 
 const NOT_IN_DOCS = "not in the docs"; // the choice for questions without a page
 
@@ -10,7 +11,9 @@ const OUTLOOKS = {
 };
 
 let questions = []; // {question, kind, sources: [{source, url}], answer, outlook}
-const results = new Map(); // question -> {state: "busy" | "failed" | "done", found?, output?, error?}
+// question -> {state: "busy" | "failed" | "done", found?, output?, error?, judged?}
+// judged: {state: "busy" | "failed" | "done", judgement?, error?}
+const results = new Map();
 let selected = null; // the picked question
 let asking = false;
 
@@ -69,6 +72,65 @@ function drawResult() {
   else if (result.state === "busy") actual.push(el("p", { className: "busy" }, result.found ? "Claude is writing..." : "Searching..."));
   else actual.unshift(el("div", { className: "output" }, ...draw.answer(result.output)));
   $("actual").replaceChildren(...actual);
+  drawJudged(selected, result);
+}
+
+const VERDICTS = { pass: "Pass", partial: "Partial", fail: "Fail" };
+
+// What the judge said about Claude's answer.
+function drawJudged(item, { judged, output }) {
+  $("evaluation").hidden = !judged;
+  if (!judged) return;
+  if (judged.state === "busy") {
+    $("judgement").replaceChildren(el("p", { className: "busy" }, "The OpenAI model is judging the answer..."));
+    return;
+  }
+  if (judged.state === "failed") {
+    const retry = el("button", { type: "button", onclick: () => judge(item, output) }, "Judge again");
+    $("judgement").replaceChildren(el("p", { className: "error" }, judged.error), retry);
+    return;
+  }
+  const { verdict, reason, points, closeness, faithfulness, relevance, usage } = judged.judgement;
+  const covered = points.filter((point) => point.covered).length;
+  const list = points.map((point) =>
+    el("li", { className: point.covered ? "ok" : "bad" }, ...inline(point.point, []), el("small", {}, point.covered ? "covered" : "missing")));
+  $("judgement").replaceChildren(
+    el("p", { className: "verdict" }, el("b", { className: verdict }, VERDICTS[verdict]), el("span", {}, ...inline(reason, []))),
+    el("div", { className: "meters" },
+      meter("Closeness", closeness, `Covers ${covered} of ${points.length} expected point${points.length > 1 ? "s" : ""}`, el("ul", {}, ...list)),
+      meter("Faithfulness", faithfulness, "How much of the answer the chunks support"),
+      meter("Relevance", relevance, "How well the answer fits the question")),
+    ...(faithfulness === null && relevance === null
+      ? [el("p", { className: "note" }, "\"I don't know\" makes no claims, so there is nothing to measure for faithfulness and relevance.")] : []),
+    el("p", { className: "note" }, `Judged by ${usage.model} from OpenAI. It got the question, the chunks, both answers, and no label. It can be wrong too.`),
+    usageLine(usage));
+}
+
+function meter(name, value, meaning, ...more) {
+  const bar = el("div");
+  bar.style.width = `${Math.max(0, value ?? 0) * 100}%`;
+  return el("div", {},
+    el("h3", {}, name, el("b", {}, value === null ? "Not scored" : `${Math.round(value * 100)}%`)),
+    el("div", { className: "bar" }, bar), el("p", {}, meaning), ...more);
+}
+
+// Runs after Claude's answer. It doesn't block the page, so another question
+// can be asked meanwhile.
+async function judge(item, output) {
+  const result = { ...results.get(item.question), judged: { state: "busy" } };
+  const update = (judged) => {
+    if (results.get(item.question) !== result) return; // asked again since
+    result.judged = judged;
+    drawResult();
+  };
+  results.set(item.question, result);
+  drawResult();
+  try {
+    const { judgement } = await api("/api/judge", post(item.question, { answer: output.text }));
+    update({ state: "done", judgement });
+  } catch (error) {
+    update({ state: "failed", error: error.message });
+  }
 }
 
 // Did the search find the expected page? (Not whether the answer is right.)
@@ -95,6 +157,7 @@ async function ask(item) {
     update({ state: "busy", found });
     const { stages: [generated] } = await api("/api/generate", post(item.question));
     update({ state: "done", found, output: generated.output });
+    judge(item, generated.output); // no await: the page is free again
   } catch (error) {
     update({ state: "failed", found, error: error.message });
   }

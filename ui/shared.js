@@ -17,10 +17,10 @@ async function api(url, options) {
   return data;
 }
 
-const post = (question) => ({
+const post = (question, more = {}) => ({
   method: "POST",
   headers: { "Content-Type": "application/json" },
-  body: JSON.stringify({ question }),
+  body: JSON.stringify({ question, ...more }),
 });
 
 // Create an element: el("p", {className: "x"}, "text", childElement, ...)

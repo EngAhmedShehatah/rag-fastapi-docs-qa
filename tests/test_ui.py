@@ -78,6 +78,18 @@ def test_bad_questions_get_a_400(call, body):
     assert call("POST", "/api/generate", body)[0] == 400
 
 
+def test_judges_only_the_evaluation_questions(call, monkeypatch):
+    known = ui.load_questions()[0]["question"]
+    monkeypatch.setattr(ui, "judge_answer", lambda question, answer: {"verdict": answer})
+    body = json.dumps({"question": known, "answer": "pass"})
+    assert call("POST", "/api/judge", body) == (200, '{"judgement": {"verdict": "pass"}}')
+    assert call("POST", "/api/judge", json.dumps({"question": known}))[0] == 400
+    assert call("POST", "/api/judge", body, {"Origin": "https://evil.example"})[0] == 403
+    monkeypatch.undo()
+    with pytest.raises(ui.RequestError, match="expected answer"):
+        ui.judge_answer("Something else?", "An answer")
+
+
 def test_known_problems_are_shown_as_a_message(call, monkeypatch):
     def fail(question, chunks):
         raise config.SetupError("No ANTHROPIC_API_KEY.")

@@ -2,7 +2,7 @@
   color-scheme: dark;
   --bg: #121316; --panel: #191a1e; --card: #202226; --line: #33363c;
   --ink: #f0f1f4; --ink2: #b4b7bd; --ink3: #8b8f98;
-  --indexing: #5f9dfb; --querying: #eec25f; --bad: #ef6470; --good: #5cc98a;
+  --indexing: #5f9dfb; --querying: #eec25f; --bad: #ef6470; --good: #5cc98a; --partial: #f0925a;
   --negative: 95, 157, 251; --positive: 240, 146, 90; /* vector stripes */
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 }
@@ -143,7 +143,26 @@ ul.sources .cite { margin-right: 8px; }
 #result > section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
 #result h2 { font-size: 18px; margin-bottom: 12px; }
 #result > :first-child h2 { color: var(--indexing); }
-#result > :last-child h2 { color: var(--accent); }
+#result > :nth-child(2) h2 { color: var(--accent); }
+#evaluation { grid-column: 1 / -1; }
+.verdict { display: flex; gap: 12px; align-items: baseline; margin: 0 0 18px; font-size: 16px; }
+.verdict b { flex: none; padding: 2px 12px; border-radius: 8px; color: #121316; }
+.verdict .pass { background: var(--good); }
+.verdict .partial { background: var(--partial); }
+.verdict .fail { background: var(--bad); }
+.verdict code, .meters code { font: 14px var(--mono); }
+.meters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+#result .meters h3 { display: flex; justify-content: space-between; margin: 0 0 6px; font-size: 15px; color: var(--ink); }
+.meters b { font-weight: 600; font-variant-numeric: tabular-nums; }
+.meters .bar { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; }
+.meters .bar div { height: 100%; background: var(--indexing); }
+.meters p, .note { margin: 6px 0 0; font-size: 14px; color: var(--ink3); }
+.meters ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: 14px; }
+.meters li::before { display: inline-block; width: 9px; height: 9px; margin-right: 8px; border-radius: 50%; background: var(--good); content: ""; }
+.meters li.bad::before { background: var(--bad); }
+#judgement .note { margin-top: 16px; }
+#judgement .note + .note { margin-top: 4px; }
+#judgement button { margin-top: 4px; }
 #result h3 { font-size: 13.5px; font-weight: 500; color: var(--ink3); margin-top: 16px; }
 #expected ul { list-style: none; margin: 4px 0 0; padding: 0; font-size: 14px; }
 .check { margin: 14px 0 0; font-size: 14px; color: var(--ink2); }
@@ -152,7 +171,7 @@ ul.sources .cite { margin-right: 8px; }
 .busy { color: var(--ink2); }
 
 @media (max-width: 760px) {
-  #result { grid-template-columns: minmax(0, 1fr); }
+  #result, .meters { grid-template-columns: minmax(0, 1fr); }
   main { padding: 16px 12px 40px; }
   .cards { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .card { height: auto; }

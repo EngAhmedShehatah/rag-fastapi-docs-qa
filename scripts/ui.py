@@ -7,15 +7,17 @@ for the question you type. Every step shows what it really produced, and opens
 to show the same for its sub-steps.
 
 The second page, /evaluate, asks one of the questions in eval/questions.jsonl
-and shows Claude's answer next to the expected one.
+and shows Claude's answer next to the expected one. An OpenAI model then judges
+the answer.
 
-Needs the index (scripts/ingest.py). Only the Ask button calls Claude, which is
-billed. Everything else runs on this computer and is free.
+Needs the index (scripts/ingest.py). Only the Ask button is billed: by Claude on
+both pages, and also by OpenAI on /evaluate. Everything else runs on this
+computer and is free.
 
 Only the Python standard library is used for the server. It listens on
 127.0.0.1, so other computers can't reach it. It also refuses requests that
-come from other websites open in your browser, because /api/generate spends
-money.
+come from other websites open in your browser, because /api/generate and
+/api/judge spend money.
 """
 
 import argparse
@@ -71,6 +73,33 @@ def evaluation_questions() -> list[dict]:
     ]
 
 
+def embed_text(text: str) -> list[float]:
+    with local_work:
+        return pipeline.embeddings().embed_documents([text])[0]
+
+
+def judge_answer(question: str, answer: str) -> dict:
+    """Have the judge evaluate Claude's answer to one of the evaluation questions."""
+    expected = {item["question"]: item["answer"] for item in load_questions()}
+    if question not in expected:
+        raise RequestError("Only the questions in eval/questions.jsonl have an expected answer.")
+    try:
+        # Here, not at the top: it is slow to load, and only this needs it.
+        from rag.judge import JudgeError, judge
+    except ImportError as error:
+        raise config.SetupError('The judge isn\'t installed. Run: pip install -e ".[eval]"') from error
+    with local_work:
+        _, chunks = trace_question(question)  # the same chunks Claude got
+    try:
+        return judge(question, expected[question], chunks, answer, embed_text).as_dict()
+    except JudgeError as error:
+        raise UpstreamError(str(error)) from error
+
+
+class UpstreamError(Exception):
+    """The judge failed. The message is shown in the page."""
+
+
 class RequestError(Exception):
     """The request itself is wrong. The message is shown in the page."""
 
@@ -103,29 +132,38 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(404, {"error": "Not found"})
 
     def post(self) -> None:
-        if self.path not in ("/api/question", "/api/generate"):
+        if self.path not in ("/api/question", "/api/generate", "/api/judge"):
             self.send_json(404, {"error": "Not found"})
             return
-        question = self.read_question()
+        body = self.read_body()
+        question = self.text_in(body, "question", MAX_QUESTION)
+        if self.path == "/api/judge":
+            answer = self.text_in(body, "answer", MAX_BODY)
+            self.send_json(200, {"judgement": judge_answer(question, answer)})
+            return
         with local_work:
             records, chunks = trace_question(question)
         if self.path == "/api/generate":
             records = [trace_generate(question, chunks)]
         self.send_json(200, {"stages": records})
 
-    def read_question(self) -> str:
+    def read_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         if not 0 < length <= MAX_BODY:
             raise RequestError("The question is missing or too long.")
         try:
-            question = json.loads(self.rfile.read(length))["question"]
-        except (ValueError, KeyError, TypeError):
-            question = None
-        if not isinstance(question, str):
+            body = json.loads(self.rfile.read(length))
+        except ValueError:
+            body = None
+        if not isinstance(body, dict):
             raise RequestError('Expected JSON like {"question": "..."}')
-        if not question.strip() or len(question) > MAX_QUESTION:
-            raise RequestError(f"Ask a question of 1 to {MAX_QUESTION:,} characters.")
-        return question
+        return body
+
+    def text_in(self, body: dict, name: str, limit: int) -> str:
+        text = body.get(name)
+        if not isinstance(text, str) or not text.strip() or len(text) > limit:
+            raise RequestError(f"The {name} must be a text of 1 to {limit:,} characters.")
+        return text
 
     def answer(self, handle) -> None:
         """Run a handler, and turn known problems into a readable message."""
@@ -138,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": str(error)})
         except (config.SetupError, GenerationError) as error:
             self.send_json(500, {"error": str(error)})
+        except UpstreamError as error:
+            self.send_json(502, {"error": str(error)})
         except anthropic.APIStatusError as error:
             self.send_json(502, {"error": f"Claude API error {error.status_code}: {error.message}"})
         except anthropic.APIConnectionError:

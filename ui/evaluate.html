@@ -28,13 +28,16 @@
         <div id="questions"></div>
       </fieldset>
       <button class="primary">Ask Claude</button>
-      <p>The search still covers every docs page. Claude never sees the expected answer.</p>
+      <p>The search still covers every docs page. Claude never sees the expected answer.
+        Asking costs about 2 cents: Claude answers, then an OpenAI model judges the answer.</p>
     </form>
 
     <!-- 3. After Ask: what we expect, next to what the pipeline answered. -->
     <div id="result" hidden>
       <section><h2>Expected</h2><div id="expected"></div></section>
       <section aria-live="polite"><h2>Claude's answer</h2><div id="actual"></div></section>
+      <!-- 4. Then an OpenAI model compares the two. -->
+      <section id="evaluation" aria-live="polite" hidden><h2>Evaluation</h2><div id="judgement"></div></section>
     </div>
   </main>
   <script src="/shared.js"></script>

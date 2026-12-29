@@ -10,8 +10,8 @@ Requires Python 3.11.4 or newer.
 ```bash
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"            # add ".[dev,eval]" for the evaluation tools (M4)
-cp .env.example .env               # then put your ANTHROPIC_API_KEY in .env
+pip install -e ".[dev]"            # use ".[dev,eval]" to also judge the answers (M4)
+cp .env.example .env               # then put your ANTHROPIC_API_KEY in .env (and OPENAI_API_KEY for the judge)
 pytest                             # quick check that the install works
 ```
 
@@ -43,7 +43,7 @@ Inside `src/rag/`, the file order follows the pipeline:
 | 6. Generate | `generate.py` | Querying |
 | | `pipeline.py` wires 5 and 6 into `ask(question)` | Querying |
 | | `trace.py` records every sub-step for the UI | Both |
-| 7. Evaluate | `evaluation.py`, `scripts/evaluate.py` | Measuring quality |
+| 7. Evaluate | `evaluation.py`, `judge.py`, `scripts/evaluate.py` | Measuring quality |
 
 ## How RAG works here
 
@@ -122,11 +122,20 @@ The first split is by headings because each docs section is written to be about 
 
 With the current settings the expected page is found for 18 of 22 questions (82%): all 12 direct ones, but only 6 of the 10 reworded ones.
 
-**Answers.** To compare answers by eye, run `python scripts/ui.py` and open http://127.0.0.1:8790/evaluate. Choose a docs page, pick one of its questions and click **Ask Claude** (one billed call). The expected answer and Claude's answer appear side by side, with a note on whether the search found the expected page.
+**Answers.** Run `python scripts/ui.py` and open http://127.0.0.1:8790/evaluate. Choose a docs page, pick one of its questions and click **Ask Claude**. The expected answer and Claude's answer appear side by side, with a note on whether the search found the expected page.
 
 Some questions carry a label. "Likely to fail" means that the search misses the right page, so expect "I don't know" or a partial answer. These failures are kept on purpose: a RAG pipeline is never right every time, and an evaluation has to prove that it notices. "Should say I don't know" marks questions the docs don't answer, where the same words are the correct answer. The labels come from running the real search, not from a list, so they change when the search does.
 
-Coming in M4: RAGAS scores for the answers.
+Below the two answers, an OpenAI model judges Claude's answer. A model from another company is less likely to go easy on it. It gets the question, the chunks Claude was given and both answers, but not the label. It gives:
+
+- **Verdict**: pass, partial or fail, with the reason.
+- **Closeness**: how many points of the expected answer are covered.
+- **Faithfulness** (RAGAS): how much of the answer the chunks support.
+- **Relevance** (RAGAS): how well the answer fits the question.
+
+Faithfulness and relevance don't look at the expected answer, so a wrong answer can still score high on both. "I don't know" makes no claims, so it only gets a verdict and closeness. The judge can be wrong too, so read its reason.
+
+The judge needs `pip install -e ".[eval]"` and `OPENAI_API_KEY` in `.env`. Every question asked on this page is billed twice: by Anthropic for the answer, and by OpenAI for the judgement. The page shows both costs.
 
 ## Experiments
 
